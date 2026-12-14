@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balloon Pop</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #14092b;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #e8ecf4;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+  h1 {
+    font-size: clamp(1.2rem, 4vw, 2rem);
+    letter-spacing: .2em; text-transform: uppercase;
+    margin-bottom: 8px; color: #ff7ab8; text-shadow: 0 2px 10px rgba(255,80,160,.5);
+  }
+  #wrap {
+    width: min(96vw, 900px);
+    aspect-ratio: 16 / 9;
+    max-height: 78vh;
+    position: relative;
+  }
+  canvas {
+    width: 100%; height: 100%; display: block;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(20,0,50,.7), 0 0 0 2px rgba(255,140,200,.2);
+    background: linear-gradient(#2a1450, #4a2380);
+  }
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center;
+    background: rgba(16,6,36,.78); border-radius: 12px;
+    padding: 16px;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h2 { font-size: clamp(1.4rem, 5vw, 2.4rem); color: #ff7ab8; }
+  #overlay p { font-size: clamp(.85rem, 2.5vw, 1.05rem); line-height: 1.6; max-width: 90%; }
+  button {
+    font-size: clamp(1rem, 3vw, 1.2rem); font-weight: 700;
+    padding: 12px 34px; border: none; border-radius: 999px;
+    background: linear-gradient(135deg, #ff7ab8, #c44dff);
+    color: #2a0230; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(196,77,255,.45);
+  }
+  button:hover { transform: translateY(-2px); }
+  .btn-alt {
+    background: transparent; color: #ff7ab8;
+    border: 2px solid #c44dff; box-shadow: none;
+    font-size: clamp(.85rem, 2.5vw, 1rem); padding: 9px 22px;
+  }
+  #nav { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  #hint { margin-top: 10px; font-size: clamp(.75rem, 2.2vw, .9rem); color: #b09ecb; text-align: center; }
+  kbd {
+    background: #241243; border: 1px solid #46307a; border-radius: 5px;
+    padding: 1px 7px; font-family: inherit; color: #ff7ab8;
+  }
+</style>
+</head>
+<body>
+  <h1>Balloon Pop</h1>
+  <div id="wrap">
+    <canvas id="game"></canvas>
+    <div id="overlay">
+      <h2 id="ovTitle">Prêt à éclater des ballons ?</h2>
+      <p id="ovText">Éclatez un maximum de ballons en 60 secondes !<br>Enchaînez les éclatements rapides pour faire des combos.</p>
+      <div id="nav">
+        <button id="btn">JOUER</button>
+        <button class="btn-alt" onclick="location.href='endless-runner.html'">Endless Runner</button>
+        <button class="btn-alt" onclick="location.href='space-shooter.html'">Space Shooter</button>
+        <button class="btn-alt" onclick="location.href='tetris-blocks.html'">Tetris Blocks</button>
+      </div>
+    </div>
+  </div>
+  <p id="hint">
+    Cliquez ou tapez sur les ballons pour les éclater &nbsp;·&nbsp; ballon doré = points x5 &nbsp;·&nbsp; ballon bombe = -5 s
+  </p>
+
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ovTitle');
+  const ovText = document.getElementById('ovText');
+  const btn = document.getElementById('btn');
+
+  const W = 960, H = 540;
+  canvas.width = W; canvas.height = H;
+
+  // ---- Stockage sûr ----
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignoré */ } }
+  };
+
+  // ---- Audio procédural ----
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function beep(freq, dur, type = 'square', vol = 0.12, slideTo = null) {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + dur);
+  }
+  function noise(dur, vol = 0.2, filterFreq = 900) {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const n = Math.floor(audioCtx.sampleRate * dur);
+    const buf = audioCtx.createBuffer(1, n, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const filt = audioCtx.createBiquadFilter(); filt.type = 'highpass'; filt.frequency.value = filterFreq;
+    const gain = audioCtx.createGain(); gain.gain.value = vol;
+    src.connect(filt).connect(gain).connect(audioCtx.destination);
+    src.start(t);
+  }
+  const POP_COLORS = ['C', 'D', 'E', 'F', 'G', 'A'];
+  const FREQS = { C: 523, D: 587, E: 659, F: 698, G: 784, A: 880 };
+  const sfx = {
+    pop(combo) {
+      // hauteur du "pop" qui monte avec le combo (gamme)
+      const note = FREQS[POP_COLORS[Math.min(combo, POP_COLORS.length - 1)]];
+      noise(0.09, 0.22, 1400);
+      beep(note, 0.12, 'triangle', 0.14);
+    },
+    golden: () => { beep(880, 0.1, 'square', 0.12); setTimeout(() => beep(1174, 0.12, 'square', 0.12), 80); setTimeout(() => beep(1568, 0.14, 'square', 0.12), 160); },
+    bomb:   () => { noise(0.4, 0.3, 400); beep(110, 0.35, 'sawtooth', 0.18, 40); },
+    tick:   () => beep(1000, 0.05, 'square', 0.06),
+    end:    () => { [784, 659, 523].forEach((f, i) => setTimeout(() => beep(f, 0.22, 'triangle', 0.14), i * 180)); }
+  };
+
+  // ---- État ----
+  const STATE = { MENU: 0, PLAY: 1, OVER: 2 };
+  let state = STATE.MENU;
+  let score = 0, best = +(store.get('bp_best') || 0);
+  let pops = 0, timeLeft = 60, frame = 0;
+  let combo = 0, comboTimer = 0, bestCombo = 0;
+  const GAME_TIME = 60;
+
+  // ---- Ballons ----
+  const BALLOON_COLORS = [
+    ['#ff5c7a', '#c22b4e'], ['#4fc3ff', '#1a6fb0'], ['#7be36b', '#3a9e33'],
+    ['#ffd23e', '#c79a12'], ['#c44dff', '#7a2bb0'], ['#ff9d3c', '#c26210']
+  ];
+  let balloons = [], particles = [], floatTexts = [];
+  let spawnCd = 0;
+
+  function spawnBalloon() {
+    const roll = Math.random();
+    const kind = roll < 0.05 ? 'golden' : roll < 0.10 ? 'bomb' : 'normal';
+    const ci = Math.floor(Math.random() * BALLOON_COLORS.length);
+    const r = 26 + Math.random() * 22;
+    balloons.push({
+      x: r + Math.random() * (W - 2 * r),
+      y: H + r + 10,
+      r,
+      vy: -(0.7 + Math.random() * 1.0) * (kind === 'golden' ? 1.5 : 1),
+      sway: Math.random() * Math.PI * 2,
+      swaySp: 0.02 + Math.random() * 0.02,
+      swayAmp: 12 + Math.random() * 22,
+      c: BALLOON_COLORS[ci],
+      kind
+    });
+  }
+
+  function popAt(x, y, b) {
+    // particules d'éclatement : morceaux de latex + corde
+    const col = b.kind === 'golden' ? '#ffd23e' : b.kind === 'bomb' ? '#555a66' : b.c[0];
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 5;
+      particles.push({
+        x: b.x, y: b.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1,
+        life: 22 + Math.random() * 18, maxLife: 40, c: col, r: 2 + Math.random() * 3
+      });
+    }
+    if (b.kind === 'bomb') {
+      timeLeft = Math.max(1, timeLeft - 5);
+      combo = 0;
+      sfx.bomb();
+      floatTexts.push({ x: b.x, y: b.y, text: '-5 s !', c: '#ff5c5c', life: 50, vy: -0.5, size: 30 });
+      return;
+    }
+    pops++;
+    combo++;
+    comboTimer = 90;
+    if (combo > bestCombo) bestCombo = combo;
+    const mult = b.kind === 'golden' ? 5 : 1;
+    const gained = (10 + Math.min(combo - 1, 10) * 5) * mult;
+    score += gained;
+    if (b.kind === 'golden') { sfx.golden(); floatTexts.push({ x: b.x, y: b.y, text: 'DORÉ ! + ' + gained, c: '#ffd23e', life: 55, vy: -0.8, size: 28 }); }
+    else sfx.pop(combo - 1);
+    if (combo >= 3 && b.kind !== 'golden')
+      floatTexts.push({ x: b.x, y: b.y, text: (combo >= 5 ? 'MEGA COMBO x' + combo : 'COMBO x' + combo) + '  +' + gained, c: '#7be36b', life: 55, vy: -0.8, size: combo >= 5 ? 30 : 24 });
+    else if (b.kind !== 'golden')
+      floatTexts.push({ x: b.x, y: b.y, text: '+' + gained, c: '#fff', life: 45, vy: -0.8, size: 20 });
+  }
+
+  function start() {
+    ensureAudio();
+    score = 0; pops = 0; timeLeft = GAME_TIME; combo = 0; bestCombo = 0;
+    balloons = []; particles = []; floatTexts = [];
+    spawnCd = 0; frame = 0;
+    state = STATE.PLAY;
+    overlay.classList.add('hidden');
+  }
+  function endGame() {
+    state = STATE.OVER;
+    sfx.end();
+    if (score > best) { best = score; store.set('bp_best', best); }
+    ovTitle.textContent = 'Temps écoulé !';
+    ovText.innerHTML = `Score : <b style="color:#ff7ab8">${score}</b> &nbsp;·&nbsp; Ballons éclatés : <b style="color:#ff7ab8">${pops}</b><br>Meilleur combo : x${bestCombo} &nbsp;·&nbsp; Record : ${best}`;
+    btn.textContent = 'REJOUER';
+    overlay.classList.remove('hidden');
+  }
+
+  // ---- Commandes tactiles / clic ----
+  function tap(x, y) {
+    ensureAudio();
+    if (state !== STATE.PLAY) return;
+    // du plus haut (premier plan) au plus bas
+    for (let i = balloons.length - 1; i >= 0; i--) {
+      const b = balloons[i];
+      const dx = x - b.x, dy = y - b.y;
+      if (dx * dx + dy * dy <= (b.r + 12) * (b.r + 12)) {
+        popAt(x, y, b);
+        balloons.splice(i, 1);
+        return;
+      }
+    }
+    // raté : léger petit son + casse le combo
+    if (combo > 0) combo = 0;
+  }
+  canvas.addEventListener('pointerdown', e => {
+    const rect = canvas.getBoundingClientRect();
+    tap((e.clientX - rect.left) / rect.width * W, (e.clientY - rect.top) / rect.height * H);
+  });
+  canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  btn.addEventListener('click', () => { ensureAudio(); start(); });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Enter' && state !== STATE.PLAY) start();
+  });
+
+  // ---- Update ----
+  function update() {
+    frame++;
+    if (state !== STATE.PLAY) {
+      // particules résiduelles
+      for (const p of particles) { p.x += p.vx; p.y += p.vy; p.vx *= 0.97; p.vy *= 0.97; p.life--; }
+      particles = particles.filter(p => p.life > 0);
+      return;
+    }
+    // temps
+    timeLeft -= 1 / 60;
+    if (timeLeft <= 0) { timeLeft = 0; endGame(); return; }
+    // tic des 5 dernières secondes
+    if (timeLeft < 5 && Math.ceil(timeLeft) !== Math.ceil(timeLeft + 1 / 60)) sfx.tick();
+
+    // combo timer
+    if (comboTimer > 0) { comboTimer--; if (comboTimer === 0) combo = 0; }
+
+    // apparition des ballons — de plus en plus dense
+    spawnCd--;
+    if (spawnCd <= 0) {
+      spawnBalloon();
+      if (Math.random() < 0.35) spawnBalloon();
+      spawnCd = Math.max(14, 40 - (GAME_TIME - timeLeft) * 0.45);
+    }
+
+    // mouvement des ballons
+    for (const b of balloons) {
+      b.y += b.vy;
+      b.sway += b.swaySp;
+      b.x += Math.sin(b.sway) * 0.6;
+    }
+    balloons = balloons.filter(b => b.y + b.r > -20); // échappés = perdus
+    // malus léger si un ballon s'échappe : casse le combo
+    if (balloons.length && balloons[0].y + balloons[0].r <= -20) combo = 0;
+
+    // particules & textes flottants
+    for (const p of particles) { p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.vx *= 0.97; p.life--; }
+    particles = particles.filter(p => p.life > 0);
+    for (const t of floatTexts) { t.y += t.vy; t.life--; }
+    floatTexts = floatTexts.filter(t => t.life > 0);
+  }
+
+  // ---- Draw ----
+  function draw() {
+    // fond dégradé ciel crépuscule
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#2a1450'); sky.addColorStop(0.7, '#5a2a90'); sky.addColorStop(1, '#8a4ab0');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    // petites étoiles fixes
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    for (let i = 0; i < 30; i++) {
+      const sx = (i * 173) % W, sy = (i * 97) % (H * 0.6);
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+
+    // ballons
+    for (const b of balloons) {
+      const bob = Math.sin(b.sway * 2) * 3;
+      ctx.save();
+      ctx.translate(b.x, b.y + bob);
+      // corde ondulante
+      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, b.r + 4);
+      ctx.quadraticCurveTo(Math.sin(b.sway) * 10, b.r + 20, 0, b.r + 34);
+      ctx.stroke();
+      // corps du ballon (dégradé + reflet)
+      const g = ctx.createRadialGradient(-b.r * 0.3, -b.r * 0.4, b.r * 0.15, 0, 0, b.r * 1.25);
+      if (b.kind === 'golden') { g.addColorStop(0, '#fff2b0'); g.addColorStop(1, '#c79a12'); }
+      else if (b.kind === 'bomb') { g.addColorStop(0, '#8a8f9c'); g.addColorStop(1, '#2c303c'); }
+      else { g.addColorStop(0, b.c[0]); g.addColorStop(1, b.c[1]); }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, b.r * 0.92, b.r, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // nœud
+      ctx.fillStyle = b.kind === 'golden' ? '#c79a12' : b.kind === 'bomb' ? '#2c303c' : b.c[1];
+      ctx.beginPath();
+      ctx.moveTo(0, b.r + 4); ctx.lineTo(-6, b.r - 4); ctx.lineTo(6, b.r - 4);
+      ctx.closePath(); ctx.fill();
+      // reflet
+      ctx.fillStyle = 'rgba(255,255,255,.5)';
+      ctx.beginPath();
+      ctx.ellipse(-b.r * 0.35, -b.r * 0.45, b.r * 0.16, b.r * 0.26, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      // pictogrammes spéciaux
+      if (b.kind === 'bomb') {
+        ctx.fillStyle = '#ff5c5c'; ctx.font = `bold ${Math.floor(b.r * 0.8)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('B!', 0, 0);
+      } else if (b.kind === 'golden') {
+        ctx.fillStyle = '#7a5200'; ctx.font = `bold ${Math.floor(b.r * 0.7)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('x5', 0, 0);
+      }
+      ctx.restore();
+    }
+
+    // particules
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.c;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // textes flottants
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of floatTexts) {
+      ctx.globalAlpha = Math.min(1, t.life / 25);
+      ctx.font = `bold ${t.size}px sans-serif`;
+      ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 4;
+      ctx.strokeText(t.text, t.x, t.y);
+      ctx.fillStyle = t.c;
+      ctx.fillText(t.text, t.x, t.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // HUD
+    ctx.fillStyle = 'rgba(20,8,44,.6)';
+    roundRect(14, 14, 250, 62, 12); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(`Score : ${score}`, 28, 22);
+    ctx.fillStyle = '#ff7ab8'; ctx.font = 'bold 18px sans-serif';
+    ctx.fillText(`Ballons : ${pops}    Record : ${best}`, 28, 50);
+
+    // chronomètre (barre + chiffre)
+    const ratio = timeLeft / GAME_TIME;
+    ctx.fillStyle = 'rgba(20,8,44,.6)';
+    roundRect(W - 254, 14, 240, 62, 12); ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = timeLeft < 10 ? '#ff5c5c' : '#fff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(`${Math.ceil(timeLeft)} s`, W - 134, 20);
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    roundRect(W - 234, 54, 200, 12, 6); ctx.fill();
+    ctx.fillStyle = timeLeft < 10 ? '#ff5c5c' : '#7be36b';
+    if (ratio > 0.01) { roundRect(W - 234, 54, 200 * ratio, 12, 6); ctx.fill(); }
+
+    // indicateur de combo
+    if (combo >= 2) {
+      ctx.fillStyle = 'rgba(123,227,107,' + (0.7 + Math.sin(frame * 0.3) * 0.2) + ')';
+      ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`COMBO x${combo}`, W / 2, 40);
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

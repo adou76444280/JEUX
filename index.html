@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade — 4 Jeux HTML5</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100%;
+    background: radial-gradient(1200px 600px at 50% -100px, #1c2a5e, #0a0f1e 60%);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #e8ecf4;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 32px 16px 48px;
+  }
+  header { text-align: center; margin-bottom: 34px; }
+  h1 {
+    font-size: clamp(1.8rem, 6vw, 3rem);
+    letter-spacing: .25em; text-transform: uppercase;
+    background: linear-gradient(90deg, #ffd76e, #7be3ff, #ff7ab8, #6ee7b7);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin-bottom: 10px;
+  }
+  header p { color: #93a0b8; font-size: clamp(.9rem, 2.5vw, 1.05rem); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 22px;
+    width: 100%; max-width: 1100px;
+  }
+  a.card {
+    display: block; text-decoration: none; color: inherit;
+    border-radius: 16px; padding: 26px 22px 22px;
+    background: rgba(255,255,255,.045);
+    border: 1px solid rgba(255,255,255,.1);
+    transition: transform .18s, box-shadow .18s, border-color .18s;
+  }
+  a.card:hover {
+    transform: translateY(-6px);
+    border-color: var(--ac);
+    box-shadow: 0 14px 34px color-mix(in srgb, var(--ac) 25%, transparent);
+  }
+  .icon { font-size: 44px; line-height: 1; margin-bottom: 12px; }
+  .card h2 { font-size: 1.25rem; color: var(--ac); margin-bottom: 8px; letter-spacing: .04em; }
+  .card p { color: #a7b2c8; font-size: .92rem; line-height: 1.55; margin-bottom: 14px; }
+  .card .go {
+    display: inline-block; font-weight: 700; font-size: .9rem;
+    color: var(--ac); border: 2px solid var(--ac);
+    padding: 7px 20px; border-radius: 999px;
+  }
+  footer { margin-top: 40px; color: #6b7690; font-size: .82rem; text-align: center; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Arcade</h1>
+    <p>Quatre jeux HTML5 Canvas, 100 % autonomes — aucune bibliothèque externe</p>
+  </header>
+
+  <div class="grid">
+    <a class="card" href="endless-runner.html" style="--ac:#ffd76e">
+      <div class="icon">🏃</div>
+      <h2>Endless Runner</h2>
+      <p>Courez, sautez et glissez à travers 50 niveaux à difficulté croissante. Ramassez les pièces et évitez les obstacles !</p>
+      <span class="go">JOUER</span>
+    </a>
+    <a class="card" href="space-shooter.html" style="--ac:#7be3ff">
+      <div class="icon">🚀</div>
+      <h2>Space Shooter</h2>
+      <p>Pilotez votre vaisseau à travers des vagues d'ennemis incessantes. Lasers, explosions et bonus d'arme au programme !</p>
+      <span class="go">JOUER</span>
+    </a>
+    <a class="card" href="balloon-pop.html" style="--ac:#ff7ab8">
+      <div class="icon">🎈</div>
+      <h2>Balloon Pop</h2>
+      <p>Éclatez un maximum de ballons en 60 secondes. Enchaînez les combos, visez les dorés… et évitez les bombes !</p>
+      <span class="go">JOUER</span>
+    </a>
+    <a class="card" href="tetris-blocks.html" style="--ac:#6ee7b7">
+      <div class="icon">🧱</div>
+      <h2>Tetris Blocks</h2>
+      <p>Faites pivoter et empilez les tétrominos pour éliminer des lignes. Pièce fantôme, réserve et niveaux au menu !</p>
+      <span class="go">JOUER</span>
+    </a>
+  </div>
+
+  <footer>
+    Clavier ou tactile · records sauvegardés localement · fonctionne hors ligne
+  </footer>
+</body>
+</html>
